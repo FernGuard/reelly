@@ -36,6 +36,8 @@ Each cut ships twice (with music, and without for in-app sounds), with a
 posting block and one `REVIEW.md` to decide from. Full guide:
 [docs/SETUP.md](docs/SETUP.md).
 
+Use [reference edits](docs/REFERENCE_EDIT.md) to conform owned footage to a measured reference and review both videos side by side.
+
 ## Make it yours
 
 A brand kit sets your type, colours, voice, soundtrack and look. Start from
