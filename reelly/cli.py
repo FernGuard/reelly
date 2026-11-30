@@ -451,9 +451,37 @@ def main(argv=None):
                      help="comma list of seconds to sample (default 0,1,5,9)")
     sz_.add_argument("--out", help="PNG path (default <video>_safezones.png)")
 
+    ref = sub.add_parser("reference", help="analyze a reference and conform an owned edit")
+    refs = ref.add_subparsers(dest="reference_cmd", required=True)
+    ra = refs.add_parser("analyze", help="measure format, proposed cuts and audio")
+    ra.add_argument("video")
+    ra.add_argument("--fps", type=int, choices=[24, 25, 30, 50, 60])
+    ra.add_argument("--out", help="write profile JSON to this file (default: stdout)")
+    rr = refs.add_parser("render", help="render an edit plan and a side-by-side review")
+    rr.add_argument("profile")
+    rr.add_argument("plan")
+    rr.add_argument("--out", required=True, help="new directory for the video and review")
+
     args = ap.parse_args(argv)
+    if args.cmd == "reference":
+        import json
+        from pathlib import Path
+        from . import reference
+        try:
+            if args.reference_cmd == "analyze":
+                data = json.dumps(reference.analyze(Path(args.video), args.fps), indent=2) + "\n"
+                if args.out:
+                    with Path(args.out).open("x", encoding="utf-8") as f:
+                        f.write(data)
+                else:
+                    print(data, end="")
+            else:
+                print(reference.render(Path(args.profile), Path(args.plan), Path(args.out)))
+        except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+            detail = getattr(exc, "stderr", None) or str(exc)
+            ap.exit(2, f"reference: {detail.strip()}\n")
+        return
     if args.cmd == "parallax":
-        import os
         import shutil
         import tempfile
         from . import config, depth, models, shaderfx
@@ -547,7 +575,6 @@ def main(argv=None):
         return
     if args.cmd == "brand" and args.brand_cmd in ("check", "migrate"):
         import json as _json
-        import os
         from . import brandkit
         name = args.name or brandkit.brand_name()
         d = brandkit.brand_dir(name) if name else None
@@ -639,7 +666,6 @@ def main(argv=None):
     elif args.cmd == "cut":
         # One pass, one review. Plans, then fully treated renders, then QC.
         import json as _json
-        import os
         from . import accounts, audio_post, direct, finalize, judge, products
         root = direct.resolve_project(args.project)
         profile = accounts.for_project(root, args.account)
