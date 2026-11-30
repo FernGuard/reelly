@@ -7,7 +7,7 @@ uv run reelly reference analyze "reference.mp4" --fps 60 --out reference.json
 uv run reelly reference render reference.json plan.json --out review
 ```
 
-The analysis reports the canvas, playback duration, measured loudness and proposed hard cuts in output frame numbers. It keeps weaker cut candidates with their source times and scores. A camera move or a flash can produce a candidate. Check the proposed `cuts` list against the reference, then correct it if needed. The source's nominal frame rate selects the output frame rate by default. Use `--fps` for an explicit supported rate.
+The analysis reports the canvas, picture duration, measured loudness and proposed hard cuts in output frame numbers. It keeps weaker cut candidates with their source times and scores. A camera move or a flash can produce a candidate. Check the proposed `cuts` list against the reference, then correct it if needed. The source's nominal frame rate selects the output frame rate by default. Use `--fps` for an explicit supported rate.
 
 ## Plan the owned shots
 
@@ -39,4 +39,4 @@ The number of shots equals the number of cut points plus one. Reelly takes each 
 
 Use a new output directory for each render. Open `REVIEW.html` to play the pair, jump to the planned cut points and switch audio. `verification.json` records the render's frame count, dimensions, detected transitions and loudness. The editor still selects the source intervals, marks the framing and reviews the action, pace and energy. The mode does not download references or select and publish posts.
 
-Use locally playable square-pixel source files with rotation baked in. For the browser preview, supply a browser-compatible reference such as an H.264 MP4.
+Use self-contained local MP4, MOV or M4V files with exactly one picture stream and no attached artwork. Use square pixels, bake in any display rotation and give the reference even pixel dimensions. The picture determines the timeline; measure only the first audio track up to the end of the picture. A longer soundtrack does not add frames to the edit, but remains intact in the original reference played by the review page. Use SDR footage or install FFmpeg with zscale and tonemap filters to render HDR shots. For browser playback, use a compatible reference such as an H.264 MP4.

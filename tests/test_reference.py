@@ -142,3 +142,80 @@ def test_reference_level_uses_owned_audio(tmp_path):
     values = array.array("h", waveform)
     rising_zero_crossings = sum(a < 0 <= b for a, b in zip(values, values[1:]))
     assert 435 <= rising_zero_crossings <= 445
+
+
+@requires_ffmpeg
+def test_picture_timeline_does_not_inherit_audio_tail(tmp_path):
+    target = tmp_path / "reference.mp4"
+    subprocess.run([
+        config.FFMPEG, "-v", "error", "-f", "lavfi", "-i", "color=gray:s=64x64:r=30:d=1",
+        "-f", "lavfi", "-i", "sine=duration=2:sample_rate=48000",
+        *config.final_encode_args(), "-c:a", "aac", str(target),
+    ], check=True)
+    source = tmp_path / "owned.mp4"
+    _clip(source, "blue", "64x64")
+    profile, plan = tmp_path / "profile.json", tmp_path / "plan.json"
+    _cli("analyze", target, "--out", profile)
+    data = json.loads(profile.read_text())
+    assert data["duration_s"] == data["picture_duration_s"] == 1
+    assert data["frames"] == 30
+    assert data["audio"]["lufs"] is not None
+    plan.write_text(json.dumps({"schema": 1, "shots": [{"path": source.name}]}))
+    out = tmp_path / "review"
+    _cli("render", profile, plan, "--out", out)
+    assert json.loads((out / "verification.json").read_text())["frames"] == 30
+
+
+@requires_ffmpeg
+@pytest.mark.parametrize("attached", [False, True])
+def test_analysis_rejects_extra_picture_streams(tmp_path, attached):
+    first, second = tmp_path / "gameplay.mp4", tmp_path / "extra.mp4"
+    _clip(first, "blue", "64x64")
+    if attached:
+        second = tmp_path / "cover.jpg"
+        Image.new("RGB", (32, 32), "white").save(second)
+    else:
+        _clip(second, "black", "96x64")
+    target = tmp_path / "reference.mp4"
+    subprocess.run([
+        config.FFMPEG, "-v", "error", "-i", str(first), "-i", str(second),
+        "-map", "0:v", "-map", "1:v", "-c", "copy",
+        *(["-disposition:v:1", "attached_pic"] if attached else []), str(target),
+    ], check=True)
+    profile = tmp_path / "profile.json"
+    result = _cli("analyze", target, "--out", profile, ok=False)
+    assert result.returncode == 2 and "exactly one picture stream" in result.stderr
+    assert not profile.exists()
+
+
+@requires_ffmpeg
+def test_analysis_rejects_odd_reference_canvas(tmp_path):
+    target = tmp_path / "odd.mp4"
+    subprocess.run([
+        config.FFMPEG, "-v", "error", "-f", "lavfi",
+        "-i", "testsrc=size=65x64:rate=30:duration=1",
+        "-c:v", "libx264", "-pix_fmt", "yuv444p", str(target),
+    ], check=True)
+    profile = tmp_path / "profile.json"
+    result = _cli("analyze", target, "--out", profile, ok=False)
+    assert result.returncode == 2 and "two positive, even pixel dimensions" in result.stderr
+    assert not profile.exists()
+
+
+def test_owned_hdr_requires_tonemap_capability(tmp_path, monkeypatch):
+    target = tmp_path / "reference.mp4"
+    target.touch()
+    monkeypatch.setattr(reference, "_stream", lambda *args, **kwargs: (
+        {"color_transfer": "smpte2084", "width": 64, "height": 64}, False, 1,
+    ))
+    monkeypatch.setattr(reference.media, "has_filter", lambda name: name != "zscale")
+    with pytest.raises(ValueError, match="convert it to SDR or use FFmpeg"):
+        reference._shot({"path": "owned.mp4"}, tmp_path, 1, 30, 30, [64, 64], True, target)
+
+
+@requires_ffmpeg
+def test_analysis_rejects_unsupported_container(tmp_path):
+    target = tmp_path / "capture.mkv"
+    _clip(target, "black")
+    result = _cli("analyze", target, "--out", tmp_path / "profile.json", ok=False)
+    assert result.returncode == 2 and "use a local MP4, MOV or M4V" in result.stderr

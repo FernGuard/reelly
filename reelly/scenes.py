@@ -11,10 +11,10 @@ SENSITIVE = 0.06
 STRONG = 0.12
 
 
-def scene_cuts(video, thresh=SENSITIVE, *, precision=2, strict=False):
+def scene_cuts(video, thresh=SENSITIVE, *, precision=2, strict=False, input_args=()):
     """[{t, score}] for visual cuts. Decodes at 320px wide for speed."""
     r = media.sh(config.FFMPEG, "-v", "info", *config.hwdecode_args(),
-                 "-i", video, "-an",
+                 *input_args, "-i", video, "-an",
                  "-vf", f"scale=320:-2,select='gt(scene,{thresh})',metadata=print",
                  "-fps_mode", "passthrough", "-f", "null", "-")
     if strict:

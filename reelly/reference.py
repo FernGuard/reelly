@@ -17,6 +17,7 @@ SCHEMA = 1
 SAMPLE_RATE = 48_000
 CUT_SCORE = 0.30
 MAX_CUT_GAP = 2
+VIDEO_SUFFIXES = {".mp4", ".mov", ".m4v"}
 
 
 @dataclass(frozen=True)
@@ -27,27 +28,44 @@ class Shot:
     has_audio: bool
     image: bool = False
     crop: str = ""
+    sdr: str = ""
 
 
 def _run(*args):
     return subprocess.run([config.FFMPEG, *args], check=True, capture_output=True, text=True)
 
 
-def _stream(path):
+def _input_args(path, image=False):
+    if image and path.suffix.lower() == ".png":
+        return ["-protocol_whitelist", "file", "-f", "image2", "-pattern_type", "none"]
+    if not image and path.suffix.lower() in VIDEO_SUFFIXES:
+        return ["-protocol_whitelist", "file", "-f", "mov", "-enable_drefs", "0"]
+    raise ValueError("use a local MP4, MOV or M4V video, or a PNG for a final slate")
+
+
+def _stream(path, *, image=False):
     if not path.is_file():
         raise ValueError(f"no local media file at {path}")
-    info = media.probe(str(path))
-    video = next((s for s in info.get("streams", []) if s.get("codec_type") == "video"
-                  and not s.get("disposition", {}).get("attached_pic")), None)
-    if video is None:
-        raise ValueError(f"no video stream in {path}")
+    result = subprocess.run(
+        [config.FFPROBE, "-v", "error", *_input_args(path, image),
+         "-show_streams", "-of", "json", "-i", str(path)],
+        check=True, capture_output=True, text=True,
+    )
+    streams = json.loads(result.stdout).get("streams", [])
+    pictures = [s for s in streams if s.get("codec_type") == "video"]
+    if len(pictures) != 1 or pictures[0].get("disposition", {}).get("attached_pic"):
+        raise ValueError(f"{path.name} needs exactly one picture stream and no attached artwork")
+    video = pictures[0]
     if video.get("sample_aspect_ratio", "1:1") not in ("1:1", "0:1", "N/A"):
         raise ValueError(f"use square-pixel media for {path.name}")
     if any(float(d.get("rotation", 0)) % 360 for d in video.get("side_data_list", [])):
         raise ValueError(f"apply the display rotation before using {path.name}")
-    audio = any(s.get("codec_type") == "audio" for s in info["streams"])
-    duration = video.get("duration") or info.get("format", {}).get("duration", 0)
-    return video, audio, float(duration) if duration != "N/A" else 0.0
+    audio = any(s.get("codec_type") == "audio" for s in streams)
+    duration = video.get("duration")
+    duration = float(duration) if duration not in (None, "N/A") else 0.0
+    if not image and (not math.isfinite(duration) or duration <= 0):
+        raise ValueError(f"{path.name} needs a positive picture duration; export a self-contained video")
+    return video, audio, duration
 
 
 def _fps(video):
@@ -61,16 +79,18 @@ def _fps(video):
     return config.output_fps()
 
 
-def _audio_stats(path, target=None):
-    result = _run("-hide_banner", "-nostats", "-i", str(path), "-vn",
-                  "-af", f"{target}:print_format=json" if target else "loudnorm=print_format=json",
+def _audio_stats(path, target=None, *, duration=None):
+    limit = f"atrim=end={duration}," if duration is not None else ""
+    result = _run("-hide_banner", "-nostats", *_input_args(path), "-i", str(path),
+                  "-map", "0:a:0",
+                  "-af", limit + (f"{target}:print_format=json" if target else "loudnorm=print_format=json"),
                   "-f", "null", "-")
     return json.loads(re.findall(r"\{[^{}]+\}", result.stderr)[-1])
 
 
-def _audio(path):
+def _audio(path, *, duration=None):
     """Loudness statistics. Silence has no finite LUFS or true-peak value."""
-    payload = _audio_stats(path)
+    payload = _audio_stats(path, duration=duration)
     measures = {}
     for name, key in (("lufs", "input_i"), ("range_lu", "input_lra"), ("true_peak_db", "input_tp")):
         value = float(payload[key])
@@ -80,7 +100,8 @@ def _audio(path):
 
 def _cut_candidates(path, fps, frames):
     result = []
-    for cut in scenes.scene_cuts(str(path), precision=6, strict=True):
+    for cut in scenes.scene_cuts(str(path), precision=6, strict=True,
+                               input_args=_input_args(path)):
         frame = round(cut["t"] * fps)
         if 0 < frame < frames:
             result.append({"frame": frame, "seconds": cut["t"], "score": cut["score"]})
@@ -105,19 +126,17 @@ def analyze(path, fps=None):
     video, audio, duration = _stream(path)
     if fps is None:
         fps = _fps(video)
-    if fps not in config.OUTPUT_FPS_ALLOWED or duration <= 0:
-        raise ValueError("reference needs a supported frame rate and positive duration")
-    picture_duration = duration
-    playback_duration = media.duration(str(path))
-    duration = max(picture_duration, playback_duration)
+    if fps not in config.OUTPUT_FPS_ALLOWED:
+        raise ValueError("reference needs a supported frame rate")
+    canvas = _canvas([video["width"], video["height"]])
     frames = max(1, round(duration * fps))
     candidates = _cut_candidates(path, fps, frames)
     return {
         "schema": SCHEMA, "reference": str(path),
-        "canvas": [video["width"], video["height"]], "fps": fps,
-        "frames": frames, "duration_s": duration, "picture_duration_s": picture_duration,
+        "canvas": canvas, "fps": fps,
+        "frames": frames, "duration_s": duration, "picture_duration_s": duration,
         "cuts": _hard_cuts(candidates), "cut_candidates": candidates,
-        "audio": _audio(path) if audio else None,
+        "audio": _audio(path, duration=duration) if audio else None,
     }
 
 
@@ -134,11 +153,15 @@ def _read(path):
     return value
 
 
-def _geometry(profile):
-    canvas = profile.get("canvas")
+def _canvas(canvas):
     if (not isinstance(canvas, list) or len(canvas) != 2
             or any(type(n) is not int or n <= 0 or n % 2 for n in canvas)):
         raise ValueError("canvas needs two positive, even pixel dimensions")
+    return canvas
+
+
+def _geometry(profile):
+    canvas = _canvas(profile.get("canvas"))
     fps, frames, cuts = (profile.get(key) for key in ("fps", "frames", "cuts"))
     if type(fps) is not int or fps not in config.OUTPUT_FPS_ALLOWED:
         raise ValueError("fps must be a supported integer")
@@ -205,7 +228,12 @@ def _shot(row, directory, index, n, fps, canvas, last, reference):
         path = _path(row.get("path"), directory, f"shot {index}")
     if path == reference or (path.is_file() and path.samefile(reference)):
         raise ValueError("use owned media for the edit; the reference is for comparison")
-    video, audio, duration = _stream(path)
+    video, audio, duration = _stream(path, image=kind != "video")
+    sdr = ""
+    if video.get("color_transfer") in media.HDR_TRANSFERS:
+        if not all(media.has_filter(name) for name in ("zscale", "tonemap")):
+            raise ValueError(f"{path.name} is HDR; convert it to SDR or use FFmpeg with zscale and tonemap")
+        sdr = media.TONEMAP
     start = row.get("start_s", 0)
     if type(start) not in (int, float) or not math.isfinite(start) or start < 0:
         raise ValueError("start_s must be a finite non-negative number")
@@ -214,7 +242,7 @@ def _shot(row, directory, index, n, fps, canvas, last, reference):
     if kind != "video" and (path.suffix.lower() != ".png" or start or "crop" in row):
         raise ValueError("a slate must be a PNG with no crop or source start time")
     crop = _crop(row.get("crop"), (video["width"], video["height"]), canvas, n)
-    return Shot(path, float(start), n, audio, kind != "video", crop)
+    return Shot(path, float(start), n, audio, kind != "video", crop, sdr)
 
 
 def _write_video(shots, canvas, fps, out, *, lossless_audio=False):
@@ -227,12 +255,11 @@ def _write_video(shots, canvas, fps, out, *, lossless_audio=False):
         if shot.image:
             args.extend(["-loop", "1", "-framerate", str(fps)])
         args.extend(["-threads", "2", "-ss", f"{shot.start:.9f}", "-t", f"{span + 1/fps:.9f}",
-                     "-i", str(shot.path)])
-        sdr = media.sdr_chain(str(shot.path))
+                     *_input_args(shot.path, shot.image), "-i", str(shot.path)])
         picture = (f"fps={fps}:start_time=0,trim=end_frame={shot.frames},"
                    f"{shot.crop}scale={width}:{height}:flags=lanczos,setsar=1,format=yuv420p")
-        if sdr:
-            picture = sdr + "," + picture
+        if shot.sdr:
+            picture = shot.sdr + "," + picture
         filters.append(f"[{i}:v:0]{picture},setpts=PTS-STARTPTS[v{i}]")
         if shot.has_audio:
             sound = (f"[{i}:a:0]aresample={SAMPLE_RATE}:first_pts=0,"
