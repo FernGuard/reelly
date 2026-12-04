@@ -122,6 +122,8 @@ def main(argv=None):
     ap.add_argument("--version", action="version", version=f"reelly {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
+    from . import wemm
+    wemm.add_parser(sub)
     a = sub.add_parser("analyze", help="full analysis bundle for a recording")
     a.add_argument("video")
     a.add_argument("--facecam", help="separate facecam file to sync into the session")
@@ -463,6 +465,8 @@ def main(argv=None):
     rr.add_argument("--out", required=True, help="new directory for the video and review")
 
     args = ap.parse_args(argv)
+    if args.cmd == "wemm":
+        sys.exit(wemm.cli(args))
     if args.cmd == "reference":
         import json
         from pathlib import Path
