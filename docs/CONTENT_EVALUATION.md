@@ -94,8 +94,9 @@ A baseline/outcome row includes the six plan grouping fields above plus
 `asset_sha256`, `post_url`, `published_at`, `observed_at`, and
 `value`. Use percent points for average percentage viewed, seconds for
 average watch, and a 0–1 fraction for completion rate. Replicated posts of the
-same cut on the same channel are not independent; grade its first eligible
-publication, then snapshot nearest target. Keep paid/unknown rows in an
+same cut on the same channel are not independent. Both the comparison history
+and new posts use the first eligible publication and its snapshot nearest the
+target. Keep the latest ten distinct cuts after deduplication. Keep paid/unknown rows in an
 unranked ops receipt. The caller can obtain metrics from authorized exports;
 this command never contacts a platform.
 

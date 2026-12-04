@@ -69,3 +69,25 @@ class ForecastTest(TestCase):
         cases = [dict(o,distribution="unknown"),dict(o,observed_at=self.at.isoformat()),
                  dict(o,metric_source="different denominator")]
         self.assertEqual(grade([c],cases)["skipped"], {"no_matching_verified_snapshot": 1})
+
+
+    def test_first_eligible_repost_and_nearest_snapshot_set_baseline(self):
+        first = self.baseline[0]
+        newer = self.obs(80, self.at-timedelta(hours=40), first["asset_sha256"], "repost")
+        less_exact = dict(first, value=90,
+                          observed_at=(datetime.fromisoformat(first["observed_at"])+timedelta(hours=1)).isoformat())
+        c = self.runlock([newer, less_exact, *self.baseline])
+        rows = [o for o in c["entry"]["baseline"] if o["asset_sha256"] == first["asset_sha256"]]
+        self.assertEqual([(x["value"],x["post_url"]) for x in rows], [(30,first["post_url"])])
+        self.assertEqual(c["entry"]["median_to_beat"], 34.5)
+
+    def test_grade_uses_coverage_when_platform_data_lags(self):
+        c = self.runlock(self.baseline)
+        start = self.at + timedelta(hours=1)
+        early = dict(self.obs(40, start, _digest(self.clip), "cut"),
+                     metric_through_at=(start+timedelta(hours=10)).isoformat())
+        self.assertEqual(grade([c],[early])["skipped"], {"no_matching_verified_snapshot":1})
+        late_read = dict(early, observed_at=(start+timedelta(days=3)).isoformat(),
+                         metric_through_at=(start+timedelta(hours=24)).isoformat())
+        matched = grade([c], [late_read])["groups"][0]["rows"][0]
+        self.assertEqual((matched["observed_age_hours"], matched["metric_age_hours"]), (72.,24.))

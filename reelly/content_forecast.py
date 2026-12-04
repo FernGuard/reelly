@@ -75,12 +75,14 @@ def _match(row, keys):
         return None
     url, sha = row.get("post_url"), row.get("asset_sha256")
     start, captured = _utc(row["published_at"]), _utc(row["observed_at"])
-    age = (captured - start).total_seconds() / 3600
+    explicit_coverage = row.get("metric_through_at")
+    coverage = _utc(explicit_coverage) if explicit_coverage else captured
+    age = (coverage - start).total_seconds() / 3600
     value = row["value"]
     if (not _url(url or "") or not _hash(sha) or not _metric(keys[4], value)
-            or abs(age - keys[5]) > WINDOWS[keys[5]]):
+            or coverage > captured or abs(age - keys[5]) > WINDOWS[keys[5]]):
         return None
-    return (start, captured, age, value, url, sha)
+    return (start, captured, age, value, url, sha, coverage.isoformat() if explicit_coverage else None)
 
 
 def lock(plan, clip_path, baseline, out):
@@ -105,8 +107,8 @@ def lock(plan, clip_path, baseline, out):
     if not clip_path.is_file() or clip_path.suffix.lower() != ".mp4":
         raise ValueError("a local MP4 final export is required")
     sha = _digest(clip_path)
-    # Use the nearest in-window capture for each historical post, then the last
-    # 10 distinct assets. Both the source/dates and frozen values are retained.
+    # Use the nearest eligible snapshot for each URL, the first eligible
+    # publication for each asset, and finally the latest 10 distinct cuts.
     by_url = {}
     for row in baseline:
         obs = _match(row, keys)
@@ -115,16 +117,14 @@ def lock(plan, clip_path, baseline, out):
         offset = abs(obs[2] - keys[5])
         if obs[4] not in by_url or offset < abs(by_url[obs[4]][2] - keys[5]):
             by_url[obs[4]] = obs
-    cohort, seen = [], set()
-    for obs in sorted(by_url.values(), key=lambda o: (o[0],o[4]), reverse=True):
-        if obs[5] in seen:
-            continue
-        seen.add(obs[5])
-        cohort.append(dict(published_at=obs[0].isoformat(), observed_at=obs[1].isoformat(),
-                           age_at_observation=round(obs[2],4), value=obs[3],
-                           post_url=obs[4], asset_sha256=obs[5]))
-        if len(cohort) == MIN_HISTORY:
-            break
+    by_asset = {}
+    for obs in sorted(by_url.values(), key=lambda o: (o[0], o[4])):
+        by_asset.setdefault(obs[5], obs)
+    recent = sorted(by_asset.values(), key=lambda o: (o[0], o[4]), reverse=True)
+    cohort = [dict(published_at=obs[0].isoformat(), observed_at=obs[1].isoformat(),
+                   metric_through_at=obs[6], metric_age_hours=round(obs[2], 4),
+                   value=obs[3], post_url=obs[4], asset_sha256=obs[5])
+              for obs in recent[:MIN_HISTORY]]
     target = median(o["value"] for o in cohort) if len(cohort) == MIN_HISTORY else None
     recipe = dict(zip(("platform", "account", "format", "metric_source", "metric", "age_hours"), keys))
     entry = dict(schema_version=1, rubric=RUBRIC, clip_id=plan["clip_id"], asset_sha256=sha,
@@ -177,7 +177,8 @@ def grade(cards, outcomes):
         groups.setdefault(k, []).append(dict(
             clip_id=c["clip_id"], asset_sha256=c["asset_sha256"], post_url=m[4],
             published_at=m[0].isoformat(), observed_at=m[1].isoformat(),
-            observed_age_hours=round(m[2], 4), content_score=c["content_score"],
+            observed_age_hours=round((m[1]-m[0]).total_seconds()/3600, 4),
+            metric_through_at=m[6], metric_age_hours=round(m[2], 4), content_score=c["content_score"],
             probability=c["chance_to_beat_baseline"], threshold=c["median_to_beat"], observed=m[3],
             beat_baseline=actual, hypothesis=c["hypothesis"],
             squared_probability_error=(c["chance_to_beat_baseline"]-actual)**2))
