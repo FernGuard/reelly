@@ -83,6 +83,10 @@ SETTINGS = [
     ("REELLY_SIGHT", "Brains and vision", "choice", "auto", "public",
      "auto | codex | local | off: the vision pass (frames to Codex or a local "
      "endpoint); off also turns the impact check off."),
+    ("REELLY_HYDROGEN_FREE_API_KEY", "Brains and vision", "secret", "", "advanced",
+     "Dedicated unbilled Google Gemini Developer API key for reelly hydrogen only."),
+    ("REELLY_HYDROGEN_BILLING_DISABLED", "Brains and vision", "flag", "off", "advanced",
+     "Set to 1 only after verifying the dedicated Hydrogen key's project has no billing."),
     ("REELLY_CODEX_MODEL", "Brains and vision", "text", "CLI default", "advanced",
      "Pin the Codex model."),
     ("REELLY_VISION_URL", "Brains and vision", "text", "", "public",
@@ -167,7 +171,8 @@ def effective():
     out = []
     for name, _group, _t, default, level, help_ in SETTINGS:
         v = os.environ.get(name)
-        out.append((name, v if v is not None else default,
+        out.append((name, ("<set; redacted>" if _t == "secret" and v else v)
+                    if v is not None else default,
                     "env" if v is not None else "default", level, help_))
     return out
 

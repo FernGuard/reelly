@@ -91,6 +91,8 @@ On/off settings accept `1/on/yes/true` and `0/off/no/false`.
 
 | Variable | Type | Default | What it does |
 |---|---|---|---|
+| `REELLY_HYDROGEN_FREE_API_KEY` | secret | `` | Dedicated unbilled Google Gemini Developer API key for reelly hydrogen only. |
+| `REELLY_HYDROGEN_BILLING_DISABLED` | flag | `off` | Set to 1 only after verifying the dedicated Hydrogen key's project has no billing. |
 | `REELLY_CODEX_MODEL` | text | `CLI default` | Pin the Codex model. |
 | `REELLY_VISION_MODEL` | text | `local default` | Model name at REELLY_VISION_URL. |
 | `REELLY_SIGHT_WORKERS` | number | `3` | Parallel vision calls. |

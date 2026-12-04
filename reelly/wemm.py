@@ -51,12 +51,24 @@ def _finite(x):
     return type(x) in (int, float) and math.isfinite(x)
 
 
+def _media_env():
+    # The benchmark may run local and cloud reviewers in one parent process.
+    # Pass only runtime configuration; never hand cloud keys to child tools.
+    allowed = {
+        "PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "WINDIR", "TEMP", "TMP",
+        "TMPDIR", "LANG", "LC_ALL", "LD_LIBRARY_PATH", "DYLD_LIBRARY_PATH",
+        "CUDA_VISIBLE_DEVICES", "HF_HOME", "HF_HUB_CACHE", "TRANSFORMERS_CACHE",
+        "XDG_CACHE_HOME", "OMP_NUM_THREADS",
+    }
+    return {k: v for k, v in os.environ.items() if k.upper() in allowed}
+
+
 def _probe(path):
     try:
         result = subprocess.run(
             [config.FFPROBE, "-v", "error", "-show_format", "-show_streams",
              "-of", "json", str(path)],
-            check=True, capture_output=True, encoding="utf-8", timeout=20,
+            check=True, capture_output=True, encoding="utf-8", timeout=20, env=_media_env(),
         )
         data = json.loads(result.stdout)
         duration = float(data["format"]["duration"])
@@ -102,7 +114,7 @@ def _validated_response(stdout, duration):
 
 def _run(command, root, timeout):
     # Honor offline modes even when a caller's environment set these to 0.
-    env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
+    env = dict(_media_env(), HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
                HF_HUB_DISABLE_TELEMETRY="1", HF_HUB_DISABLE_IMPLICIT_TOKEN="1")
     try:
         with subprocess.Popen(

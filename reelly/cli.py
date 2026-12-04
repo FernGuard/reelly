@@ -124,6 +124,17 @@ def main(argv=None):
 
     from . import wemm
     wemm.add_parser(sub)
+    from . import social_benchmark
+    social_benchmark.add_parser(sub)
+    gh = sub.add_parser("hydrogen", help="find highlights in a previously public YouTube video")
+    gh.add_argument("youtube_url")
+    gh.add_argument("--duration", type=float, required=True)
+    gh.add_argument("--start", type=float, default=0.0)
+    gh.add_argument("--fps", type=float, default=1.0)
+    gh.add_argument("--out", required=True)
+    gh.add_argument("--confirm-public", action="store_true",
+                    help="confirm this URL is already public and approved for free-tier Google processing")
+    gh.add_argument("--force", action="store_true")
     a = sub.add_parser("analyze", help="full analysis bundle for a recording")
     a.add_argument("video")
     a.add_argument("--facecam", help="separate facecam file to sync into the session")
@@ -465,6 +476,19 @@ def main(argv=None):
     rr.add_argument("--out", required=True, help="new directory for the video and review")
 
     args = ap.parse_args(argv)
+    if args.cmd == "hydrogen":
+        from . import hydrogen
+        try:
+            art, cached = hydrogen.review(args.youtube_url, args.duration, args.out,
+                                          start=args.start, fps=args.fps,
+                                          confirm_public=args.confirm_public, force=args.force)
+        except (hydrogen.ReviewError, OSError) as exc:
+            raise SystemExit(f"hydrogen: {exc}") from None
+        via = "reused" if cached else "reviewed"
+        print(f"[hydrogen] {via} {len(art['sequences'])} candidate(s): {args.out}")
+        return
+    if args.cmd == "social-benchmark":
+        sys.exit(social_benchmark.cli(args))
     if args.cmd == "wemm":
         sys.exit(wemm.cli(args))
     if args.cmd == "reference":

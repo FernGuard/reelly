@@ -86,3 +86,12 @@ You are responsible for the rights to your media, participant consent and
 platform disclosure labels.
 
 [MIT](LICENSE) © 2026 Fernando Guardiola
+
+### Public-footage visual review
+
+Use the [social performance benchmark](docs/SOCIAL_BENCHMARK.md) to score
+published cuts with local WeMM and opt-in Hydrogen, then compare both with
+matched-age analytics.
+
+Optional: [Gemini 4 Hydrogen pilot](docs/HYDROGEN.md) for previously published
+gameplay. Explicit opt-in; the default Reelly pipeline is unchanged.

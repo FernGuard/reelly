@@ -47,6 +47,14 @@ network (loopback, a private address or a `.local` name). Each step then takes i
 path or is skipped, and `REVIEW.md` lists what fell back. `REELLY_SIGHT=off`
 turns off only the vision pass and the impact check.
 
+### Opt-in published-clip benchmark
+
+WeMM receives the local clip and inherits no cloud credentials. The dedicated
+Hydrogen commands send only approved public YouTube URLs and prompts to Google
+from a separate, operator-verified unbilled project. They do not upload local
+MP4s, send analytics, or use any other configured API key. Google's free-tier
+data-use terms still apply. Keep scorecards and audience exports outside Git.
+
 ### Paid providers (only with `--allow-paid`)
 
 | Provider | Typical Reelly use |
