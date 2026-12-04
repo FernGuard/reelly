@@ -126,6 +126,8 @@ def main(argv=None):
     wemm.add_parser(sub)
     from . import social_benchmark
     social_benchmark.add_parser(sub)
+    from . import content_forecast
+    content_forecast.add_parser(sub)
     gh = sub.add_parser("hydrogen", help="find highlights in a previously public YouTube video")
     gh.add_argument("youtube_url")
     gh.add_argument("--duration", type=float, required=True)
@@ -487,6 +489,8 @@ def main(argv=None):
         via = "reused" if cached else "reviewed"
         print(f"[hydrogen] {via} {len(art['sequences'])} candidate(s): {args.out}")
         return
+    if args.cmd == "content-forecast":
+        sys.exit(content_forecast.cli(args))
     if args.cmd == "social-benchmark":
         sys.exit(social_benchmark.cli(args))
     if args.cmd == "wemm":
